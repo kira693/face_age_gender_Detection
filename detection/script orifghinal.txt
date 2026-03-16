@@ -1,0 +1,97 @@
+import cv2
+import numpy as np
+import face_recognition
+
+# Load Face Recognition Model
+known_image = face_recognition.load_image_file(r"C:\Users\Advaith\Desktop\vs code\project\advaith.jpg")
+
+# Ensure at least one face is found
+known_face_encodings = face_recognition.face_encodings(known_image)
+if len(known_face_encodings) == 0:
+    raise ValueError("No face found in known image!")
+known_face_encoding = known_face_encodings[0]
+
+# Store known faces
+known_faces = {
+    "Advaith": known_face_encoding  # Replace with your actual name
+}
+
+# Load Face Detection, Age, and Gender Models
+face_model = cv2.dnn.readNetFromCaffe(
+    r"C:\Users\Advaith\Desktop\vs code\project\deploy.prototxt",
+    r"C:\Users\Advaith\Desktop\vs code\project\res10_300x300_ssd_iter_140000.caffemodel"
+)
+age_model = cv2.dnn.readNetFromCaffe(
+    r"C:\Users\Advaith\Desktop\vs code\project\age_deploy.prototxt",
+    r"C:\Users\Advaith\Desktop\vs code\project\age_net.caffemodel"
+)
+gender_model = cv2.dnn.readNetFromCaffe(
+    r"C:\Users\Advaith\Desktop\vs code\project\gender_deploy.prototxt",
+    r"C:\Users\Advaith\Desktop\vs code\project\gender_net.caffemodel"
+)
+
+# Define labels
+AGE_BUCKETS = ["(0-2)", "(4-6)", "(8-12)", "(15-20)", "(25-32)", "(38-43)", "(48-53)", "(60-100)"]
+GENDER_BUCKETS = ["Male", "Female"]
+
+# Open webcam
+cap = cv2.VideoCapture(0)
+
+while True:
+    ret, frame = cap.read()
+    if not ret:
+        print("Failed to capture frame")
+        break
+
+    # Convert frame to RGB (face_recognition uses RGB)
+    rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+
+    # Detect faces for recognition
+    face_locations = face_recognition.face_locations(rgb_frame)
+    face_encodings = face_recognition.face_encodings(rgb_frame, face_locations)
+
+    # Convert frame to blob for Age & Gender Detection
+    h, w = frame.shape[:2]
+    blob = cv2.dnn.blobFromImage(frame, 1.0, (300, 300), (104.0, 177.0, 123.0))
+
+    # Detect faces using OpenCV
+    face_model.setInput(blob)
+    detections = face_model.forward()
+
+    for face_encoding, (top, right, bottom, left) in zip(face_encodings, face_locations):
+        # Recognize face
+        name = "Unknown"
+        matches = face_recognition.compare_faces([known_face_encoding], face_encoding)
+        if True in matches:
+            name = "Advaith"  # Change this to your actual name
+
+        # Draw a rectangle for recognized face
+        cv2.rectangle(frame, (left, top), (right, bottom), (0, 255, 0), 2)
+
+        # Detect Age & Gender
+        face = frame[top:bottom, left:right]
+        if face.shape[0] > 0 and face.shape[1] > 0:
+            face_blob = cv2.dnn.blobFromImage(face, 1.0, (227, 227), (78.4263377603, 87.7689143744, 114.895847746))
+
+            # Gender Prediction
+            gender_model.setInput(face_blob)
+            gender_preds = gender_model.forward()
+            gender = GENDER_BUCKETS[gender_preds[0].argmax()]
+
+            # Age Prediction
+            age_model.setInput(face_blob)
+            age_preds = age_model.forward()
+            age = AGE_BUCKETS[age_preds[0].argmax()]
+
+            # Display results
+            label = f"{name}, {gender}, {age}"
+            cv2.putText(frame, label, (left, top - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 255), 2)
+
+    # Show the output
+    cv2.imshow("Face Recognition, Age & Gender Detection", frame)
+
+    if cv2.waitKey(1) & 0xFF == ord('q'):
+        break
+
+cap.release()
+cv2.destroyAllWindows()
